@@ -1,0 +1,17 @@
+{
+  "name": "kenari-for-pi",
+  "version": "0.1.0",
+  "description": "Kenari.id for pi: Kenari gateway models as a pi provider, plus Kenari CLI tools and /kenari command",
+  "type": "module",
+  "keywords": ["pi-package", "kenari"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/LasPradas/kenari-for-pi.git" },
+  "pi": {
+    "extensions": ["./extensions/kenari.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  }
+}
