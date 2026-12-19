@@ -4,6 +4,7 @@
  * 1. Provider "kenari": every chat model in the Kenari gateway catalog, called through
  *    Kenari's OpenAI Chat Completions endpoint (https://kenari.id/v1).
  *    Auth: KENARI_API_KEY (a kn-... key). Base URL override: KENARI_BASE_URL.
+ *    Only models covered by the account's active plan/coupon are listed (see fetchAllowedModels).
  * 2. Tools wrapping the `kenari` CLI:
  *      kenari_tools  -> `kenari tools [query] --json`       (list Connect tools)
  *      kenari_tool   -> `kenari tool <name> --args <json> --json` (run one)
@@ -43,6 +44,7 @@ const IDR_PER_USD = Number(process.env.KENARI_IDR_PER_USD) || 0;
 interface KenariModel {
 	id: string;
 	name?: string;
+	aliases?: string[];
 	endpoints?: string[];
 	protocols?: string[];
 	context_length?: number;
@@ -94,13 +96,85 @@ async function fetchCatalog(signal?: AbortSignal): Promise<KenariModel[]> {
 	});
 	if (!res.ok) throw new Error(`Kenari /v1/models returned ${res.status}`);
 	const body = (await res.json()) as { data?: KenariModel[] };
-	return (body.data ?? []).filter(
+	const usable = (body.data ?? []).filter(
 		(m) =>
 			(m.endpoints ?? ["chat"]).includes("chat") &&
 			(m.protocols ?? ["openai-chat"]).includes("openai-chat") &&
 			m.tool_call !== false && // pi is an agent harness: models must call tools
 			!(m.sunset_at && Date.parse(m.sunset_at) < Date.now()),
 	);
+	const allowed = await fetchAllowedModels(signal);
+	if (!allowed) return usable;
+	return usable.filter((m) => allowed.has(m.id) || (m.aliases ?? []).some((a) => allowed.has(a)));
+}
+
+// ---------------------------------------------------------------------------
+// Allowed models: only what the key may use without spending balance
+// ---------------------------------------------------------------------------
+//
+// KENARI_MODELS="a,b,c"  explicit allowlist (wins over everything else)
+// KENARI_PLAN_ONLY=0     show the whole catalog (old behaviour)
+// otherwise              models covered by the account's active plan + coupon,
+//                        read from GET /v1/account/quota and GET /api/plans.
+// Returns null when no filter applies (no key, no plan, restricted key, offline).
+
+const PLAN_ONLY = !["0", "false", "no", "off"].includes((process.env.KENARI_PLAN_ONLY || "").toLowerCase());
+let allowedNote = "";
+
+async function fetchAllowedModels(signal?: AbortSignal): Promise<Set<string> | null> {
+	const explicit = (process.env.KENARI_MODELS || "")
+		.split(/[\s,]+/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+	if (explicit.length) {
+		allowedNote = `KENARI_MODELS (${explicit.length})`;
+		return new Set(explicit);
+	}
+	const key = process.env.KENARI_API_KEY;
+	if (!PLAN_ONLY || !key) {
+		allowedNote = PLAN_ONLY ? "no KENARI_API_KEY: full catalog" : "KENARI_PLAN_ONLY=0: full catalog";
+		return null;
+	}
+	try {
+		const q = await fetch(`${BASE_URL}/v1/account/quota`, {
+			signal: signal ?? AbortSignal.timeout(8000),
+			headers: { Accept: "application/json", Authorization: `Bearer ${key}` },
+		});
+		if (!q.ok) {
+			allowedNote = `quota lookup failed (${q.status}): full catalog`;
+			return null;
+		}
+		const quota = (await q.json()) as {
+			plan?: { name?: string } | null;
+			coupon?: { scope_models?: string[] } | null;
+		};
+		const allowed = new Set<string>(quota.coupon?.scope_models ?? []);
+		const planName = quota.plan?.name;
+		if (planName) {
+			const r = await fetch(`${BASE_URL}/api/plans`, {
+				signal: signal ?? AbortSignal.timeout(8000),
+				headers: { Accept: "application/json" },
+			});
+			if (r.ok) {
+				const raw = (await r.json()) as unknown;
+				const plans = (Array.isArray(raw) ? raw : ((raw as any)?.plans ?? [])) as {
+					name?: string;
+					scope_models?: string[];
+				}[];
+				const plan = plans.find((p) => p.name?.toLowerCase() === planName.toLowerCase());
+				for (const id of plan?.scope_models ?? []) allowed.add(id);
+			}
+		}
+		if (allowed.size === 0) {
+			allowedNote = "no active plan or coupon: full catalog";
+			return null;
+		}
+		allowedNote = `${planName ?? "coupon"} plan (${allowed.size} covered)`;
+		return allowed;
+	} catch {
+		allowedNote = "plan lookup failed: full catalog";
+		return null;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +265,7 @@ export default async function (pi: ExtensionAPI) {
 		models: catalog.map(toPiModel),
 		async refreshModels(context) {
 			const fresh = await fetchCatalog(context.signal);
+			if (fresh.length) catalog = fresh;
 			return (fresh.length ? fresh : FALLBACK_MODELS).map(toPiModel);
 		},
 	});
@@ -268,7 +343,8 @@ export default async function (pi: ExtensionAPI) {
 			const sub = rawArgs.trim().split(/\s+/)[0] || "whoami";
 			if (sub === "models") {
 				const ids = catalog.map((m) => `${PROVIDER}/${m.id}`);
-				ctx.ui.notify(`${ids.length} Kenari models in pi (select with /model):\n${ids.join("\n")}`, "info");
+				const src = allowedNote ? ` [${allowedNote}]` : "";
+				ctx.ui.notify(`${ids.length} Kenari models in pi${src} (select with /model):\n${ids.join("\n")}`, "info");
 				return;
 			}
 			const spec = SUBCOMMANDS[sub];

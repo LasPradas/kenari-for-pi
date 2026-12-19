@@ -6,7 +6,7 @@ A [pi](https://pi.dev) package that connects [Kenari.id](https://kenari.id/docs)
 
 | Piece | What it does |
 |---|---|
-| Provider `kenari` | Adds every tool-capable chat model in Kenari's live catalog (`GET /v1/models`) to pi, called through `https://kenari.id/v1` (OpenAI Chat Completions). Thinking levels map to Kenari's `reasoning_effort`. |
+| Provider `kenari` | Adds the tool-capable chat models in Kenari's live catalog (`GET /v1/models`) that your active plan or coupon covers (from `GET /v1/account/quota` + `GET /api/plans`) to pi, called through `https://kenari.id/v1` (OpenAI Chat Completions). Thinking levels map to Kenari's `reasoning_effort`. |
 | Tool `kenari_tools` | `kenari tools [query] --json`: lists Connect tools and their input schemas. |
 | Tool `kenari_tool` | `kenari tool <name> --args <json> [--file] [--out] --json`: runs a Connect tool (web-search, ocr, transcribe and others). |
 | Command `/kenari` | `whoami`, `status`, `doctor`, `tools`, `harnesses`, `plan`, `models` |
@@ -36,4 +36,6 @@ Then run `/model` and pick `kenari/<model>` (for example `kenari/glm-4-7-flash:f
 | `KENARI_API_KEY` | Key for the provider. The CLI tools use the CLI's own login (keychain), or this key if it is set. |
 | `KENARI_BASE_URL` | Gateway override (default `https://kenari.id`) |
 | `KENARI_BIN` | Path to the `kenari` binary if it is not on PATH |
+| `KENARI_MODELS` | Optional comma-separated allowlist of model ids. Overrides the plan filter. |
+| `KENARI_PLAN_ONLY` | Set to `0` to list the whole catalog instead of only the models your plan/coupon covers. With no key, no plan, or a restricted key, the whole catalog is listed. |
 | `KENARI_IDR_PER_USD` | Optional. Converts Kenari's Rupiah prices into pi's USD cost display. When unset, pi shows cost 0; check real spend with `/kenari whoami`. |
