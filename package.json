@@ -5,7 +5,7 @@
   "type": "module",
   "keywords": ["pi-package", "kenari"],
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/LasPradas/kenari-for-pi.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/alifannabal/kenari-for-pi.git" },
   "pi": {
     "extensions": ["./extensions/kenari.ts"]
   },

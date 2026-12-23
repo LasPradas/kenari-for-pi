@@ -24,7 +24,7 @@ kenari login
 export KENARI_API_KEY=kn-...
 
 # 3. Install the package
-pi install git:github.com/LasPradas/kenari-for-pi   # or try once: pi -e git:github.com/LasPradas/kenari-for-pi
+pi install git:github.com/alifannabal/kenari-for-pi   # or try once: pi -e git:github.com/alifannabal/kenari-for-pi
 ```
 
 Then run `/model` and pick `kenari/<model>` (for example `kenari/glm-4-7-flash:free`), or start pi with `pi --model kenari/claude-sonnet-5-5`.
