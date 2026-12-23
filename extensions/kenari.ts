@@ -57,6 +57,10 @@ interface KenariModel {
 	sunset_at?: string | null;
 }
 
+function hasApiKey(): boolean {
+	return !!process.env.KENARI_API_KEY?.trim();
+}
+
 const FALLBACK_MODELS: KenariModel[] = [
 	{ id: "glm-4-7-flash:free", name: "GLM 4.7 Flash (Free)", context_length: 128000, tool_call: true },
 ];
@@ -263,11 +267,18 @@ export default async function (pi: ExtensionAPI) {
 		authHeader: true,
 		headers: { "X-Kenari-Client": "pi" },
 		models: catalog.map(toPiModel),
-		async refreshModels(context) {
-			const fresh = await fetchCatalog(context.signal);
-			if (fresh.length) catalog = fresh;
-			return (fresh.length ? fresh : FALLBACK_MODELS).map(toPiModel);
-		},
+		// pi resolves the provider's key before calling refreshModels and reports
+		// "Could not refresh kenari" when it is missing. Without a key the models are
+		// unusable anyway, so only offer a refresh when one is set.
+		...(hasApiKey()
+			? {
+					async refreshModels(context: { signal: AbortSignal }) {
+						const fresh = await fetchCatalog(context.signal);
+						if (fresh.length) catalog = fresh;
+						return (fresh.length ? fresh : FALLBACK_MODELS).map(toPiModel);
+					},
+				}
+			: {}),
 	});
 
 	// --- Tools ------------------------------------------------------------
@@ -363,8 +374,12 @@ export default async function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
-		if (!process.env.KENARI_API_KEY && ctx.hasUI) {
-			ctx.ui.setStatus?.("kenari", "kenari: set KENARI_API_KEY to use kenari/* models");
+		if (!hasApiKey() && ctx.hasUI) {
+			ctx.ui.notify(
+				"Kenari: KENARI_API_KEY is not set, so kenari/* models are hidden. Add `export KENARI_API_KEY=kn-...` to ~/.bashrc, open a new terminal, and restart pi.",
+				"warning",
+			);
+			ctx.ui.setStatus("kenari", "kenari: no API key");
 		}
 	});
 }
